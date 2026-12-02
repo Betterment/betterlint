@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-describe RuboCop::Cop::Betterment::ResolverFieldType, :config do
+describe RuboCop::Cop::Betterment::GraphqlResolverFieldType, :config do
   it 'registers an offense for a positional type on a field with a resolver' do
     expect_offense(<<~RUBY)
       field :full_name, String, resolver: Resolvers::FullName

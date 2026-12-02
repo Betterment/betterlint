@@ -505,7 +505,7 @@ record.attributes.fetch(attribute_name)
 
 This cop ignores files in `spec/`, and calls to `send` with no arguments, which are usually a different method named `send`.
 
-### Betterment/ResolverFieldType
+### Betterment/GraphqlResolverFieldType
 
 This cop requires type information (the type and `null:`) to be declared on the resolver, not on a field that uses it. When a field sets `resolver:`, `mutation:`, or `subscription:`, graphql-ruby uses the field's own type and nullability over the ones declared in the resolver class, so declaring them on the field silently replaces the resolver's.
 

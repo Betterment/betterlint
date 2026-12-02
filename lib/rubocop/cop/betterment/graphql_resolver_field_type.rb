@@ -3,7 +3,7 @@
 module RuboCop
   module Cop
     module Betterment
-      class ResolverFieldType < Base
+      class GraphqlResolverFieldType < Base
         MSG = 'Declare the type and `null:` on the resolver class, not on a field that uses it.'
         RESTRICT_ON_SEND = %i(field).freeze
         RESOLVER_OPTIONS = %i(resolver mutation subscription).freeze

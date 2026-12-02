@@ -51,6 +51,11 @@ Betterment/EnvironmentConfiguration:
     - app/**/*.rb
     - lib/**/*.rb
 
+Betterment/GraphqlResolverFieldType:
+  Description: Requires type information to live on the resolver, not on a field that uses it.
+  Enabled: false
+  StyleGuide: '#bettermentgraphqlresolverfieldtype'
+
 Betterment/HardcodedID:
   AutoCorrect: false
   Description: Detects hardcoded IDs in specs
@@ -119,11 +124,6 @@ Betterment/RenderStatus:
   Description: Detect missing status codes when rendering POST, PUT, PATCH, or DELETE responses
   Include:
     - app/controllers/**/*.rb
-
-Betterment/ResolverFieldType:
-  Description: Requires type information to live on the resolver, not on a field that uses it.
-  Enabled: false
-  StyleGuide: '#bettermentresolverfieldtype'
 
 Betterment/ServerErrorAssertion:
   Description: Detects assertions on 5XX HTTP statuses.
