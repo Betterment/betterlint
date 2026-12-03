@@ -19,6 +19,10 @@ plugins:
   - betterlint
 ```
 
+## Upgrading to 1.30
+
+Migration files are included in normal lint runs. Set `AllCops/MigratedSchemaVersion` to the last existing migration version to [skip historical files](#bettermentnodownmigrations).
+
 ## Dependencies
 
 This gem depends on the following other gems:
@@ -235,6 +239,49 @@ Betterment/UnsafeJob:
 
 It may make sense to consult your application's values for `Rails.application.config.filter_parameters`; if the application is filtering specific parameters from being logged, it might be a good idea to prevent these values from being stored in plaintext in a database as well.
 
+### Betterment/NoDownMigrations
+
+This cop enforces [the rule against down migrations](https://the-book.betterment.io/rules/ruby/#do-not-write-down-migrations)
+by flagging `down` methods and `direction.down` calls in migration `reversible` blocks.
+It allows `change` and standalone `up` methods and does not autocorrect.
+
+**Bad**
+
+```ruby
+class AddNickname < ActiveRecord::Migration[8.0]
+  def up
+    add_column :users, :nickname, :string
+  end
+
+  def down
+    remove_column :users, :nickname
+  end
+end
+```
+
+**Good**
+
+```ruby
+class AddNickname < ActiveRecord::Migration[8.0]
+  def change
+    add_column :users, :nickname, :string
+  end
+end
+```
+
+The cop is disabled by default. Enable it for migrations newer than a chosen version:
+
+```yaml
+AllCops:
+  MigratedSchemaVersion: '20261030120000'
+
+Betterment/NoDownMigrations:
+  Enabled: true
+```
+
+Set `MigratedSchemaVersion` under this cop to ignore additional migrations.
+Leave `Rails/ReversibleMigrationMethodDefinition` disabled: it requires `up` and `down`.
+
 ### Betterment/NonStandardActions
 
 This cop looks at Rails route files and flags routes that go to non-standard controller actions.
@@ -423,3 +470,37 @@ end
 ```
 
 This cop is disabled by default, because it reports many offenses in applications with older specs. To use it, enable it in your `.rubocop.yml`. By default it examines all files in `spec/`, except for the `features`, `requests`, `routing`, `system`, and `views` directories, where integration style tests that don't test one class and method are common. Examples in shared example groups are also ignored.
+
+### Betterment/NoNotImplementedError
+
+Ruby's [`NotImplementedError`](https://docs.ruby-lang.org/en/3.4/NotImplementedError.html) signals a feature unavailable on the current platform. It inherits from `ScriptError`, so a bare `rescue` won't catch it.
+This cop flags direct references to the exception in application code, including in `raise`, `rescue`, and inheritance. It does not autocorrect, because the replacement depends on what failed.
+If you need to handle a genuine platform limitation, scope the rescue to the platform call and disable the cop on that line.
+
+The cop is disabled by default. To enable it:
+
+```yaml
+Betterment/NoNotImplementedError:
+  Enabled: true
+```
+
+### Betterment/NoSend
+
+This cop flags calls to `send`, `public_send`, and `__send__`. Dynamic dispatch hides the call from Sorbet and code search, and `send` also reaches private methods. Call the method directly instead.
+
+#### BAD:
+
+```ruby
+record.public_send(:name)
+record.send(attribute_name)
+job.send(:plaid_item)
+```
+
+#### GOOD:
+
+```ruby
+record.name
+record.attributes.fetch(attribute_name)
+```
+
+This cop ignores files in `spec/`, and calls to `send` with no arguments, which are usually a different method named `send`.

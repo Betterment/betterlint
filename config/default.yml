@@ -20,7 +20,7 @@ AllCops:
     - Gemfile
     - bin/**/*
     - build/**/*
-    - db/**/*
+    - db/*schema.rb
     - frontend/**/*
     - node_modules/**/*
     - tmp/**/*
@@ -65,6 +65,26 @@ Betterment/InternalsProtection:
 Betterment/KwargsForFieldDefinitions:
   Description: Requires `type:` and `description:` kwargs for GraphQL field definitions
   Enabled: false
+
+Betterment/NoDownMigrations:
+  Description: Disallows explicit rollback code in database migrations.
+  Enabled: false
+  MigratedSchemaVersion:
+  StyleGuide: '#bettermentnodownmigrations'
+  Include:
+    - db/migrate/**/*.rb
+
+Betterment/NoNotImplementedError:
+  Description: Disallows direct references to Ruby's NotImplementedError in application code.
+  Enabled: false
+  StyleGuide: '#bettermentnonotimplementederror'
+
+Betterment/NoSend:
+  Description: Detects dynamic method calls through send, public_send and __send__.
+  StyleGuide: '#bettermentnosend'
+  Enabled: true
+  Exclude:
+    - spec/**/*
 
 Betterment/NonNamespacedClass:
   Description: Detects classes that are not namespaced under a module or constant
