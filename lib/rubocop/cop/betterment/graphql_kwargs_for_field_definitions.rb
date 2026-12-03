@@ -3,7 +3,7 @@
 module RuboCop
   module Cop
     module Betterment
-      class KwargsForFieldDefinitions < Base
+      class GraphqlKwargsForFieldDefinitions < Base
         extend AutoCorrector
 
         MSG = 'Use `type:` and `description:` keyword arguments instead of positional arguments when defining a GraphQL field.'

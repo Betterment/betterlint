@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-describe RuboCop::Cop::Betterment::KwargsForFieldDefinitions, :config do
+describe RuboCop::Cop::Betterment::GraphqlKwargsForFieldDefinitions, :config do
   let(:msg) { 'Use `type:` and `description:` keyword arguments [...]' }
 
   it 'reports a field with a positional type and description' do
