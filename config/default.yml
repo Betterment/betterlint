@@ -51,6 +51,10 @@ Betterment/EnvironmentConfiguration:
     - app/**/*.rb
     - lib/**/*.rb
 
+Betterment/GraphqlKwargsForFieldDefinitions:
+  Description: Requires `type:` and `description:` kwargs for GraphQL field definitions
+  Enabled: false
+
 Betterment/GraphqlResolverFieldType:
   Description: Requires type information to live on the resolver, not on a field that uses it.
   Enabled: false
