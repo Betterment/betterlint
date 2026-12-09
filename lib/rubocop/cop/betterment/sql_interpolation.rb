@@ -43,21 +43,24 @@ module RuboCop
         CONNECTION_METHODS = %i(
           exec_delete exec_insert exec_query exec_update execute select_all select_one select_rows select_value
           select_values
-        ).freeze
+        ).to_set.freeze
 
         # Zero-argument String methods that don't change whether a string is a literal.
         STRING_WRAPPERS = %i(chomp dup freeze squish strip).freeze
 
         SAFE_LITERAL_TYPES = %i(str sym int float rational complex nil true false const).freeze
 
-        RESTRICT_ON_SEND = (QUERY_METHODS + RAW_SQL_METHODS + CONNECTION_METHODS + %i(sql)).freeze
+        RESTRICT_ON_SEND = [*QUERY_METHODS, *RAW_SQL_METHODS, *CONNECTION_METHODS, :sql].freeze
 
         # @!method arel_sql?(node)
         def_node_matcher :arel_sql?, '(send (const {nil? cbase} :Arel) :sql _)'
 
-        # @!method connection?(node)
-        def_node_matcher :connection?, <<~PATTERN
-          {(send _ {:connection :lease_connection}) (lvar {:connection :conn})}
+        # @!method connection_query?(node)
+        def_node_matcher :connection_query?, <<~PATTERN
+          (call
+            {(send _ {:connection :lease_connection}) (lvar {:connection :conn})}
+            %CONNECTION_METHODS
+            ...)
         PATTERN
 
         # @!method where_call?(node)
@@ -78,9 +81,7 @@ module RuboCop
         private
 
         def raw_sql_call?(node)
-          return true if arel_sql?(node) || RAW_SQL_METHODS.include?(node.method_name)
-
-          CONNECTION_METHODS.include?(node.method_name) && connection?(node.receiver)
+          arel_sql?(node) || connection_query?(node) || RAW_SQL_METHODS.include?(node.method_name)
         end
 
         def query_call?(node)
