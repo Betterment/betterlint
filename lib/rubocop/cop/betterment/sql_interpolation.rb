@@ -31,10 +31,11 @@ module RuboCop
         TEXT
 
         # Methods whose first argument may be a SQL fragment. Only interpolated literals are flagged.
+        # `where.not` is matched separately, since `not` is only a query method after `where`.
         QUERY_METHODS = %i(
-          delete_all from find_by group having joins left_joins left_outer_joins lock not order reorder
+          delete_all from find_by group having joins left_joins left_outer_joins lock order reorder
           rewhere sanitize_sql sanitize_sql_array sanitize_sql_for_conditions select update_all where
-        ).freeze
+        ).to_set.freeze
 
         # Methods whose first argument is always SQL, whatever the receiver.
         RAW_SQL_METHODS = %i(count_by_sql find_by_sql).freeze
@@ -50,7 +51,7 @@ module RuboCop
 
         SAFE_LITERAL_TYPES = %i(str sym int float rational complex nil true false const).freeze
 
-        RESTRICT_ON_SEND = [*QUERY_METHODS, *RAW_SQL_METHODS, *CONNECTION_METHODS, :sql].freeze
+        RESTRICT_ON_SEND = [*QUERY_METHODS, *RAW_SQL_METHODS, *CONNECTION_METHODS, :not, :sql].freeze
 
         # @!method arel_sql?(node)
         def_node_matcher :arel_sql?, '(send (const {nil? cbase} :Arel) :sql _)'
@@ -63,8 +64,10 @@ module RuboCop
             ...)
         PATTERN
 
-        # @!method where_call?(node)
-        def_node_matcher :where_call?, '(send _ :where)'
+        # @!method query_call?(node)
+        def_node_matcher :query_call?, <<~PATTERN
+          {(call _ %QUERY_METHODS ...) (call (send _ :where) :not ...)}
+        PATTERN
 
         def on_send(node)
           sql = node.first_argument
@@ -82,13 +85,6 @@ module RuboCop
 
         def raw_sql_call?(node)
           arel_sql?(node) || connection_query?(node) || RAW_SQL_METHODS.include?(node.method_name)
-        end
-
-        def query_call?(node)
-          return false unless QUERY_METHODS.include?(node.method_name)
-
-          # `not` is only a query method in `where.not(...)`.
-          !node.method?(:not) || where_call?(node.receiver)
         end
 
         def check_raw_sql(node, sql)
