@@ -244,4 +244,162 @@ describe RuboCop::Cop::Betterment::Utils::Parser do
       expect(result).to eql(method: [], '@call': [expected_node])
     end
   end
+
+  describe '.local_assignment' do
+    # Resolves the last read of `sql` in the source, and returns the assigned value's source.
+    def assigned_value(source)
+      read = parse_source(source).ast.each_node(:lvar).to_a.reverse.find { |node| node.children.first == :sql }
+      described_class.local_assignment(read)&.source
+    end
+
+    it 'returns the value of a single assignment in a method' do
+      expect(assigned_value(<<~RUBY)).to eq("'SELECT 1'")
+        def call
+          sql = 'SELECT 1'
+          execute(sql)
+        end
+      RUBY
+    end
+
+    it 'returns the value at the top level of a file' do
+      expect(assigned_value(<<~RUBY)).to eq('build_query')
+        sql = build_query
+        execute(sql)
+      RUBY
+    end
+
+    it 'follows a variable assigned outside the block that reads it' do
+      expect(assigned_value(<<~RUBY)).to eq("'SELECT 1'")
+        def call
+          sql = 'SELECT 1'
+          with_connection { |connection| connection.execute(sql) }
+        end
+      RUBY
+    end
+
+    it 'keeps variables of the same name in other methods apart' do
+      expect(assigned_value(<<~RUBY)).to eq("'SELECT 1'")
+        class Query
+          def first
+            sql = params[:sql]
+          end
+
+          def second
+            sql = 'SELECT 1'
+            execute(sql)
+          end
+        end
+      RUBY
+    end
+
+    it 'returns an assignment made inside a conditional' do
+      expect(assigned_value(<<~RUBY)).to eq("'SELECT 1'")
+        def call
+          sql = 'SELECT 1' if enabled?
+          execute(sql)
+        end
+      RUBY
+    end
+
+    it 'returns nil for a variable that is reassigned' do
+      expect(assigned_value(<<~RUBY)).to be_nil
+        def call
+          sql = 'SELECT 1'
+          sql = params[:sql] if override?
+          execute(sql)
+        end
+      RUBY
+    end
+
+    it 'returns nil for compound and multiple assignment' do
+      expect(assigned_value(<<~RUBY)).to be_nil
+        def call
+          sql = 'SELECT 1'
+          sql += params[:where]
+          execute(sql)
+        end
+      RUBY
+
+      expect(assigned_value(<<~RUBY)).to be_nil
+        def call
+          sql ||= 'SELECT 1'
+          execute(sql)
+        end
+      RUBY
+
+      expect(assigned_value(<<~RUBY)).to be_nil
+        def call
+          name, sql = query_parts
+          execute(sql)
+        end
+      RUBY
+    end
+
+    it 'returns nil for a variable changed in place' do
+      expect(assigned_value(<<~RUBY)).to be_nil
+        def call
+          sql = 'SELECT * FROM users WHERE id = '
+          sql << params[:id]
+          execute(sql)
+        end
+      RUBY
+
+      expect(assigned_value(<<~RUBY)).to be_nil
+        def call
+          sql = 'SELECT * FROM users'
+          sql.gsub!('users', params[:table])
+          execute(sql)
+        end
+      RUBY
+    end
+
+    it 'returns nil for method and block arguments' do
+      expect(assigned_value(<<~RUBY)).to be_nil
+        def call(sql)
+          sql = sql.strip
+          execute(sql)
+        end
+      RUBY
+
+      expect(assigned_value(<<~RUBY)).to be_nil
+        def call
+          sql = 'SELECT 1'
+          queries.each { |sql| execute(sql) }
+        end
+      RUBY
+    end
+
+    it 'returns nil for a variable assigned inside a block the read is outside of' do
+      expect(assigned_value(<<~RUBY)).to be_nil
+        def call
+          transaction { sql = 'SELECT 1' }
+          execute(sql)
+        end
+      RUBY
+    end
+
+    it 'returns nil when the assignment comes after the read' do
+      expect(assigned_value(<<~RUBY)).to be_nil
+        def call
+          execute(sql)
+          sql = 'SELECT 1'
+        end
+      RUBY
+    end
+
+    it 'returns nil when the scope has regexp named captures' do
+      expect(assigned_value(<<~RUBY)).to be_nil
+        def call
+          sql = 'SELECT 1'
+          /(?<sql>.*)/ =~ params[:query]
+          execute(sql)
+        end
+      RUBY
+    end
+
+    it 'returns nil for nodes that are not local variable reads' do
+      expect(described_class.local_assignment(parse_source('sql').ast)).to be_nil
+      expect(described_class.local_assignment(nil)).to be_nil
+    end
+  end
 end

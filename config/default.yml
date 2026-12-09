@@ -163,6 +163,7 @@ Betterment/SQLInterpolation:
   AllowedMethods:
     - quote
     - quote_column_name
+    - quote_ident
     - quote_table_name
     - quoted_table_name
     - sanitize_sql

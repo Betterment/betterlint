@@ -566,9 +566,21 @@ Interpolated values are allowed when their shape shows they're safe:
 - literals and constants: `where("NOT #{ARCHIVED_SQL}")`
 - a conditional whose branches are all safe: `order("name #{desc ? 'DESC' : 'ASC'}")`
 - nested string literals, including heredoc subqueries without dynamic values
-- calls to the methods in `AllowedMethods`, which by default are the ActiveRecord quoting and sanitizing helpers, `table_name`, `to_sql`, `to_i`, and `to_f`: `where("id = #{connection.quote(id)}")`
+- calls to the methods in `AllowedMethods`, which by default are the ActiveRecord quoting and sanitizing helpers, `PG::Connection.quote_ident`, `table_name`, `to_sql`, `to_i`, and `to_f`: `where("id = #{connection.quote(id)}")`
 
-A local variable is flagged even when it holds a quoted value, because the cop can't see where it came from. Quote the value inline instead.
+A local variable is judged by the value it was assigned, so SQL can be built in a heredoc or a quoted value stored in a variable before use:
+
+```ruby
+sql = <<~SQL
+  SELECT household_id FROM households_for_advisor_range($1::bigint, $2::date, $3::date)
+SQL
+connection.exec_query(sql, 'Households', binds)
+
+quoted_lock_id = connection.quote(LOCK_ID)
+connection.select_value("SELECT pg_try_advisory_lock(#{quoted_lock_id})")
+```
+
+This only works when the variable is assigned once in the method (or block), with a plain `=`, before it's used. A variable that is a method argument, reassigned, built up with `+=` or `<<`, or assigned by a method call that isn't in `AllowedMethods` is treated as unknown, and flagged when it's passed to a raw SQL method or interpolated.
 
 The cop can't tell whether a receiver is an ActiveRecord relation, so it matches on method names. For that reason it flags variables only for raw SQL methods. A variable passed to `where` or `order` is usually a conditions hash, and is not flagged. Note that `sanitize_sql_like` only escapes `LIKE` wildcards, not quotes, so it's not in the allowed list. Use it on a bind parameter instead.
 

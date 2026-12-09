@@ -63,11 +63,21 @@ describe RuboCop::Cop::Betterment::SQLInterpolation, :betterlint_config do
       RUBY
     end
 
-    it 'reports an offense for a local variable holding an already quoted value' do
+    it 'reports an offense for a local variable holding a dynamic value' do
       expect_offense(<<~'RUBY')
-        quoted = connection.quote(name)
-        where("name = #{quoted}")
-                      ^^^^^^^^^ Avoid interpolating values into SQL.[...]
+        column = params[:sort]
+        order("#{column} DESC")
+               ^^^^^^^^^ Avoid interpolating values into SQL.[...]
+      RUBY
+    end
+
+    it 'reports an offense for interpolation in SQL built in a local variable first' do
+      expect_offense(<<~'RUBY')
+        def search(term)
+          condition = "name ilike '%#{term}%'"
+                                    ^^^^^^^ Avoid interpolating values into SQL.[...]
+          where(condition)
+        end
       RUBY
     end
 
@@ -114,6 +124,57 @@ describe RuboCop::Cop::Betterment::SQLInterpolation, :betterlint_config do
       expect_offense(<<~RUBY)
         User.find_by_sql([query, id])
                           ^^^^^ Pass SQL to `find_by_sql` as a string literal or constant[...]
+      RUBY
+    end
+
+    it 'reports an offense for interpolation in SQL held in a local variable' do
+      expect_offense(<<~'RUBY')
+        def count(table)
+          sql = <<~SQL
+            SELECT COUNT(*) FROM #{table}
+                                 ^^^^^^^^ Avoid interpolating values into SQL.[...]
+          SQL
+          connection.select_value(sql)
+        end
+      RUBY
+    end
+
+    it 'reports an offense at the argument for a local variable that cannot be followed' do
+      expect_offense(<<~RUBY)
+        def run
+          sql = build_sql
+          connection.execute(sql)
+                             ^^^ Pass SQL to `execute` as a string literal or constant[...]
+        end
+      RUBY
+    end
+
+    it 'reports an offense for a local variable that is reassigned or changed in place' do
+      expect_offense(<<~RUBY)
+        def run(where_clause)
+          sql = 'SELECT * FROM users'
+          sql += where_clause
+          connection.execute(sql)
+                             ^^^ Pass SQL to `execute` as a string literal or constant[...]
+        end
+      RUBY
+
+      expect_offense(<<~RUBY)
+        def run(id)
+          sql = 'SELECT * FROM users WHERE id = '
+          sql << id
+          connection.execute(sql)
+                             ^^^ Pass SQL to `execute` as a string literal or constant[...]
+        end
+      RUBY
+    end
+
+    it 'reports an offense for SQL passed in as a method argument' do
+      expect_offense(<<~RUBY)
+        def run(sql)
+          connection.execute(sql)
+                             ^^^ Pass SQL to `execute` as a string literal or constant[...]
+        end
       RUBY
     end
 
@@ -182,6 +243,61 @@ describe RuboCop::Cop::Betterment::SQLInterpolation, :betterlint_config do
       expect_no_offenses(<<~RUBY)
         connection.execute(sanitize_sql_array(['SELECT * FROM users WHERE id = ?', id]))
         connection.select_all(query.to_sql)
+      RUBY
+    end
+
+    it 'does not report an offense for literal SQL held in a local variable' do
+      expect_no_offenses(<<~RUBY)
+        def households(advisor, start_date, end_date)
+          sql = <<~SQL
+            SELECT household_id FROM households_for_advisor_range($1::bigint, $2::date, $3::date)
+          SQL
+          ActiveRecord::Base.connection.exec_query(sql, 'Households', [advisor.id, start_date, end_date])
+        end
+
+        def upsert(service)
+          query = <<-SQL.squish
+            INSERT INTO rate_limited_requests (service) VALUES (?)
+          SQL
+          bind_params = [service]
+          find_by_sql([query, *bind_params])
+        end
+
+        def sorted
+          activity_order = <<~SQL.squish
+            COALESCE(completed_at, created_at) DESC
+          SQL
+          order(Arel.sql(activity_order))
+        end
+      RUBY
+    end
+
+    it 'does not report an offense for safe values held in local variables' do
+      expect_no_offenses(<<~'RUBY')
+        def with_lock
+          connection_pool.with_connection do |connection|
+            quoted_lock_id = connection.quote(LOCK_ID)
+            connection.select_value("SELECT pg_try_advisory_lock(#{quoted_lock_id})")
+          end
+        end
+
+        def recreate(name)
+          database = PG::Connection.quote_ident(name)
+          connection.exec_query("DROP DATABASE IF EXISTS #{database}")
+        end
+
+        def latest
+          accounts = Account.table_name
+          where("latest.account_id = #{accounts}.id")
+        end
+
+        def open_ids
+          managed_sql = ManagedAccount.open.select(:id).to_sql
+          cte = <<~SQL
+            WITH open_accounts AS (#{managed_sql}) SELECT id FROM open_accounts
+          SQL
+          joins("JOIN (#{cte}) open_ids USING (id)")
+        end
       RUBY
     end
 

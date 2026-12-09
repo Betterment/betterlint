@@ -14,6 +14,10 @@ module RuboCop
       # Interpolated values are allowed when their shape shows they are safe: literals, constants,
       # a conditional whose branches are all safe, nested string literals, and calls to the methods
       # listed in `AllowedMethods` (quoting helpers, `table_name`, `to_sql`, ...).
+      #
+      # A local variable is judged by the value it was assigned, when `Utils::Parser.local_assignment`
+      # can tell what that is. So SQL built in a heredoc and then passed in a variable is checked like
+      # the heredoc itself, and a value quoted into a variable first is still allowed.
       class SQLInterpolation < Base
         INTERPOLATION_MSG = <<~TEXT
           Avoid interpolating values into SQL. Pass them as bind parameters (`?` or `:name`), hash conditions, or Arel instead.
@@ -87,14 +91,15 @@ module RuboCop
           arel_sql?(node) || connection_query?(node) || RAW_SQL_METHODS.include?(node.method_name)
         end
 
-        def check_raw_sql(node, sql)
-          sql = sql_string(sql)
+        def check_raw_sql(node, argument)
+          sql = sql_string(argument)
           return if sql.nil? || sql.str_type? || sql.const_type? || allowed_call?(sql)
 
           if sql.dstr_type?
             check_interpolation(sql)
           else
-            add_offense(sql, message: format(NON_LITERAL_MSG, method: node.method_name))
+            # Report the argument itself, not the value a local variable was assigned.
+            add_offense(sql_string(argument, follow_locals: false), message: format(NON_LITERAL_MSG, method: node.method_name))
           end
         end
 
@@ -107,10 +112,20 @@ module RuboCop
           end
         end
 
-        # Strips `.squish` and friends, and takes the SQL out of the `[sql, *binds]` array form.
-        def sql_string(node)
-          node = node.children.first if node.array_type?
-          unwrap_string(node)
+        # Strips `.squish` and friends, takes the SQL out of the `[sql, *binds]` array form, and follows
+        # local variables to the value they were assigned.
+        def sql_string(node, follow_locals: true)
+          node = follow_locals ? resolve(node) : unwrap_string(node)
+          node = node.children.first if node&.array_type?
+          follow_locals ? resolve(node) : unwrap_string(node)
+        end
+
+        def resolve(node)
+          node = unwrap_string(node)
+          while node&.lvar_type? && (value = Utils::Parser.local_assignment(node))
+            node = unwrap_string(value)
+          end
+          node
         end
 
         def unwrap_string(node)
@@ -137,7 +152,7 @@ module RuboCop
         def safe_value?(node)
           return true if node.nil?
 
-          node = unwrap_string(node)
+          node = resolve(node)
           return true if SAFE_LITERAL_TYPES.include?(node.type)
 
           case node.type
