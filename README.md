@@ -528,3 +528,60 @@ end
 To fix an offense, move the type and `null:` to the resolver rather than deleting them from the field. A resolver is nullable unless it declares `null false`, so deleting `null: false` from the field changes the schema. This is also why the cop has no autocorrect.
 
 This cop is disabled by default, so that applications can enable it and add existing offenses to their `.rubocop_todo.yml` at the same time.
+
+### Betterment/SQLInterpolation
+
+This cop flags SQL built with string interpolation. A value interpolated into SQL is only safe if every caller passes a safe value, and tools like Brakeman can't see that from inside a model, where the value usually arrives as a method argument. Pass values as bind parameters, hash conditions, or Arel instead.
+
+It checks two things:
+
+1. **Interpolation in SQL strings.** It flags `#{...}` in the first argument of query methods (`where`, `where.not`, `rewhere`, `order`, `reorder`, `joins`, `left_joins`, `having`, `group`, `select`, `from`, `find_by`, `lock`, `update_all`, `delete_all`, and `sanitize_sql_array`), and of the raw SQL methods below. Heredocs and `.squish` are included.
+2. **Raw SQL in a variable.** Methods that only accept SQL must receive a string literal or a constant, so that the SQL itself can be checked for interpolation. These are `find_by_sql`, `count_by_sql`, `Arel.sql`, and `execute`, `exec_query`, `select_all`, `select_value`, `select_values`, `select_rows`, `select_one`, `exec_insert`, `exec_update`, and `exec_delete` when they're called on `connection` (or a local variable named `connection` or `conn`).
+
+#### BAD:
+
+```ruby
+posts.where("title ilike '#{prefix}%'")
+order("#{column} DESC")
+connection.select_value("SELECT COUNT(*) FROM posts WHERE author_id = #{author_id}")
+
+sql = "SELECT * FROM users WHERE id = #{connection.quote(id)}"
+connection.exec_query(sql)
+```
+
+#### GOOD:
+
+```ruby
+posts.where('title ilike ?', "#{prefix}%")
+order(column => :desc)
+connection.select_value(sanitize_sql_array(['SELECT COUNT(*) FROM posts WHERE author_id = ?', author_id]))
+
+connection.exec_query(<<~SQL.squish, 'Users', [id])
+  SELECT * FROM users WHERE id = $1
+SQL
+```
+
+Interpolated values are allowed when their shape shows they're safe:
+
+- literals and constants: `where("NOT #{ARCHIVED_SQL}")`
+- a conditional whose branches are all safe: `order("name #{desc ? 'DESC' : 'ASC'}")`
+- nested string literals, including heredoc subqueries without dynamic values
+- calls to the methods in `AllowedMethods`, which by default are the ActiveRecord quoting and sanitizing helpers, `PG::Connection.quote_ident`, `table_name`, `to_sql`, `to_i`, and `to_f`: `where("id = #{connection.quote(id)}")`
+
+A local variable is judged by the value it was assigned, so SQL can be built in a heredoc or a quoted value stored in a variable before use:
+
+```ruby
+sql = <<~SQL
+  SELECT household_id FROM households_for_advisor_range($1::bigint, $2::date, $3::date)
+SQL
+connection.exec_query(sql, 'Households', binds)
+
+quoted_lock_id = connection.quote(LOCK_ID)
+connection.select_value("SELECT pg_try_advisory_lock(#{quoted_lock_id})")
+```
+
+This only works when the variable is assigned once in the method (or block), with a plain `=`, before it's used. A variable that is a method argument, reassigned, built up with `+=` or `<<`, or assigned by a method call that isn't in `AllowedMethods` is treated as unknown, and flagged when it's passed to a raw SQL method or interpolated.
+
+The cop can't tell whether a receiver is an ActiveRecord relation, so it matches on method names. For that reason it flags variables only for raw SQL methods. A variable passed to `where` or `order` is usually a conditions hash, and is not flagged. Note that `sanitize_sql_like` only escapes `LIKE` wildcards, not quotes, so it's not in the allowed list. Use it on a bind parameter instead.
+
+This cop ignores files in `spec/` and `db/migrate/`.

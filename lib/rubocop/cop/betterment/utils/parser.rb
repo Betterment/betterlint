@@ -5,6 +5,17 @@ module RuboCop
     module Betterment
       module Utils
         module Parser
+          # Nodes that start a new local variable scope.
+          LOCAL_SCOPE_TYPES = %i(def defs class module sclass).freeze
+
+          # Blocks can see the locals around them, but locals first assigned inside a block stay in the block.
+          BLOCK_TYPES = %i(block numblock itblock).freeze
+
+          ARGUMENT_TYPES = %i(arg optarg restarg kwarg kwoptarg kwrestarg blockarg shadowarg).freeze
+
+          # Methods that change their receiver in place, so a variable's assigned value no longer describes it.
+          MUTATING_METHODS = %i(<< []= append clear concat delete insert prepend push replace store unshift update).freeze
+
           def self.get_root_token(node) # rubocop:disable Metrics/PerceivedComplexity
             return nil unless node
 
@@ -129,6 +140,70 @@ module RuboCop
 
             methods
           end
+
+          # Returns the value a local variable holds where it's read, or nil when that can't be known.
+          #
+          # The value is known when the variable is assigned exactly once in its scope (the enclosing
+          # method, class body, or file), with a plain `name = value`, before the read, and not inside a block
+          # the read is outside of. Anything else returns nil: method and block arguments, reassignment,
+          # `||=` and `+=`, multiple assignment, regexp named captures, and calls like `<<` or bang methods
+          # that change the value in place.
+          #
+          # An assignment inside a conditional still counts, so the variable may also be nil.
+          def self.local_assignment(lvar_node) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+            return nil unless lvar_node&.lvar_type?
+
+            name = lvar_node.children.first
+            scope = lvar_node.each_ancestor(*LOCAL_SCOPE_TYPES).first || lvar_node.each_ancestor.to_a.last
+            return nil if scope.nil?
+
+            bindings = []
+            each_scope_node(scope) do |node|
+              bindings << node if binds_local?(node, name)
+              return nil if mutates_local?(node, name)
+            end
+            return nil unless bindings.one?
+
+            assignment = bindings.first
+            value = assignment.children[1] if assignment.lvasgn_type?
+            return nil if value.nil?
+            return nil unless assignment.source_range.end_pos <= lvar_node.source_range.begin_pos
+            return nil unless visible_from?(assignment, lvar_node, scope)
+
+            value
+          end
+
+          # Yields every node in `scope` that shares its local variables, skipping nested methods and classes.
+          def self.each_scope_node(scope, &block)
+            scope.each_child_node do |child|
+              next if child.type?(*LOCAL_SCOPE_TYPES)
+
+              yield child
+              each_scope_node(child, &block)
+            end
+          end
+
+          def self.binds_local?(node, name)
+            return true if node.match_with_lvasgn_type?
+
+            node.type?(:lvasgn, *ARGUMENT_TYPES) && node.children.first == name
+          end
+
+          def self.mutates_local?(node, name)
+            return false unless node.call_type? && node.receiver&.lvar_type? && node.receiver.children.first == name
+
+            node.bang_method? || MUTATING_METHODS.include?(node.method_name)
+          end
+
+          # A local first assigned inside a block can only be read inside that block.
+          def self.visible_from?(assignment, read, scope)
+            read_ancestors = read.each_ancestor.to_a
+            assignment.each_ancestor.take_while { |node| !node.equal?(scope) }.all? do |node|
+              !node.type?(*BLOCK_TYPES) || read_ancestors.any? { |ancestor| ancestor.equal?(node) }
+            end
+          end
+
+          private_class_method :each_scope_node, :binds_local?, :mutates_local?, :visible_from?
         end
       end
     end
