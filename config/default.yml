@@ -175,7 +175,8 @@ Betterment/SQLInterpolation:
     - to_i
     - to_sql
   Exclude:
-    - db/migrate/**/*
+    - config/**/*
+    - db/**/*
     - spec/**/*
 
 Betterment/UnsafeJob:
